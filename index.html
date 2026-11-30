@@ -877,7 +877,7 @@
   function loadModel() {
     if (!gesture.model) {
       gesture.model = (async function () {
-        // 库：几个 CDN 依次尝试，总有一个能通
+        // 库：几个 CDN 依次尝试
         var sources = [
           ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',
            'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'],
@@ -889,12 +889,26 @@
         var mod = null, wasm = '';
         for (var s = 0; s < sources.length && !mod; s++) {
           try {
-            mod = await import(sources[s][0]);
+            mod = await withTimeout(import(sources[s][0]), 15000, 'engine');
             wasm = sources[s][1];
           } catch (e1) {}
         }
-        if (!mod) throw new Error('vision lib unavailable');
-        var vision = await mod.FilesetResolver.forVisionTasks(wasm);
+        if (!mod) throw new Error('引擎下载失败');
+
+        dbgText('引擎就绪');
+        var vision = await withTimeout(mod.FilesetResolver.forVisionTasks(wasm), 45000, 'wasm');
+
+        // 先手动下载模型，好显示进度、也能设超时
+        var blobUrl = null;
+        try {
+          var blob = await fetchWithProgress('hand_landmarker.task', function (loaded, total) {
+            if (total) dbgText('模型 ' + Math.round(loaded / total * 100) + '%');
+            else dbgText('模型 ' + (loaded / 1048576).toFixed(1) + 'MB');
+          }, 90000);
+          blobUrl = URL.createObjectURL(blob);
+        } catch (e2) {
+          dbgText('模型下载失败');
+        }
 
         function opts(path, delegate) {
           return {
@@ -904,21 +918,24 @@
           };
         }
 
-        // 模型：站点自带的 hand_landmarker.task 优先（国内也能下），失败再回落到 Google
-        var paths = [
-          'hand_landmarker.task?v=1',
-          'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
-        ];
+        var paths = [];
+        if (blobUrl) paths.push(blobUrl);
+        paths.push('hand_landmarker.task?v=1');
+        paths.push('https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task');
+
         var lastErr = null;
         for (var i = 0; i < paths.length; i++) {
           var delegates = ['GPU', 'CPU'];
           for (var d = 0; d < delegates.length; d++) {
             try {
-              return await mod.HandLandmarker.createFromOptions(vision, opts(paths[i], delegates[d]));
-            } catch (e2) { lastErr = e2; }
+              return await withTimeout(
+                mod.HandLandmarker.createFromOptions(vision, opts(paths[i], delegates[d])),
+                20000, 'init'
+              );
+            } catch (e3) { lastErr = e3; }
           }
         }
-        throw lastErr || new Error('model failed');
+        throw lastErr || new Error('模型初始化失败');
       })();
       gesture.model.catch(function () { gesture.model = null; });
     }
@@ -953,6 +970,12 @@
       gesture.on = true;
       gesture.busy = false;
       dbgText('模型加载中…');
+      // 省流/极慢网络就不折腾了，直接放弃手势
+      var conn = navigator.connection || {};
+      if (conn.saveData || conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g') {
+        dbgText('网络太慢，已跳过手势');
+        return null;
+      }
       // 某些系统一开摄像头就会把 <audio> 掐掉，这里补两次
       if (musicOn && bgm.paused) playNow();
       setTimeout(function () { if (musicOn && bgm.paused) playNow(); }, 900);
@@ -1099,6 +1122,38 @@
     if (dbg.label) dbg.label.textContent = s;
   }
 
+  function withTimeout(p, ms, tag) {
+    return Promise.race([
+      p,
+      new Promise(function (_, rej) {
+        setTimeout(function () { rej(new Error(tag + ' timeout')); }, ms);
+      })
+    ]);
+  }
+
+  function fetchWithProgress(url, onProgress, ms) {
+    return withTimeout((function () {
+      return fetch(url).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        var total = parseInt(res.headers.get('Content-Length') || '0', 10);
+        if (!res.body || !res.body.getReader) return res.blob();
+        var reader = res.body.getReader();
+        var chunks = [];
+        var loaded = 0;
+        function pump() {
+          return reader.read().then(function (r) {
+            if (r.done) return new Blob(chunks, { type: 'application/octet-stream' });
+            chunks.push(r.value);
+            loaded += r.value.length;
+            onProgress(loaded, total);
+            return pump();
+          });
+        }
+        return pump();
+      });
+    })(), ms, 'model');
+  }
+
   setInterval(function () {
     if (!dbg.music) return;
     if (!bgm) return;
@@ -1176,6 +1231,7 @@
 </script>
 </body>
 </html>
+
 
 
 
