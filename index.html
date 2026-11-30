@@ -457,42 +457,10 @@
       else { q.tx = q.sx; q.ty = q.sy; q.tz = q.sz; }
     }
     scene.spin = tree ? 0.16 : 0.06;
-    chime(tree ? [784, 988] : [523, 784]);
   }
 
   function tap() {
     setMode(scene.mode === 'tree' ? 'scatter' : 'tree');
-  }
-
-  /* =========================================================
-     6. 声音（铃声）
-     ========================================================= */
-  var ac = null;
-  function chime(freqs) {
-    if (!musicOn || !bgm.paused) return;   // 音乐在放就不叠加铃声
-    try {
-      if (!ac) {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        ac = new AC();
-      }
-      if (ac.state === 'suspended') ac.resume();
-      var t0 = ac.currentTime;
-      for (var i = 0; i < freqs.length; i++) {
-        (function (f, idx) {
-          var o = ac.createOscillator();
-          var g = ac.createGain();
-          o.type = 'sine';
-          o.frequency.value = f;
-          var st = t0 + idx * 0.07;
-          g.gain.setValueAtTime(0, st);
-          g.gain.linearRampToValueAtTime(0.05, st + 0.012);
-          g.gain.exponentialRampToValueAtTime(0.0008, st + 0.9);
-          o.connect(g); g.connect(ac.destination);
-          o.start(st); o.stop(st + 0.95);
-        })(freqs[i], i);
-      }
-    } catch (e) {}
   }
 
   /* =========================================================
@@ -842,7 +810,7 @@
     bgm.muted = !musicOn;
     this.textContent = musicOn ? '🔊' : '🔇';
     this.classList.toggle('off', !musicOn);
-    if (musicOn) playBgm();
+    if (musicOn) playNow();
   });
 
   /* =========================================================
@@ -856,18 +824,40 @@
   function loadModel() {
     if (!gesture.model) {
       gesture.model = (async function () {
-        var mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
-        var vision = await mod.FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
-        );
-        return await mod.HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-            delegate: 'GPU'
-          },
-          runningMode: 'VIDEO',
-          numHands: 1
-        });
+        // 库：jsDelivr 拿不到就换 unpkg
+        var mod, wasm;
+        try {
+          mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
+          wasm = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+        } catch (e1) {
+          mod = await import('https://unpkg.com/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+          wasm = 'https://unpkg.com/@mediapipe/tasks-vision@0.10.14/wasm';
+        }
+        var vision = await mod.FilesetResolver.forVisionTasks(wasm);
+
+        function opts(path, delegate) {
+          return {
+            baseOptions: { modelAssetPath: path, delegate: delegate },
+            runningMode: 'VIDEO',
+            numHands: 1
+          };
+        }
+
+        // 模型：站点自带的 hand_landmarker.task 优先（国内也能下），失败再回落到 Google
+        var paths = [
+          'hand_landmarker.task?v=1',
+          'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
+        ];
+        var lastErr = null;
+        for (var i = 0; i < paths.length; i++) {
+          var delegates = ['GPU', 'CPU'];
+          for (var d = 0; d < delegates.length; d++) {
+            try {
+              return await mod.HandLandmarker.createFromOptions(vision, opts(paths[i], delegates[d]));
+            } catch (e2) { lastErr = e2; }
+          }
+        }
+        throw lastErr || new Error('model failed');
       })();
       gesture.model.catch(function () { gesture.model = null; });
     }
@@ -901,6 +891,9 @@
       if (p && p.catch) p.catch(function () {});
       gesture.on = true;
       gesture.busy = false;
+      // 某些系统一开摄像头就会把 <audio> 掐掉，这里补两次
+      if (musicOn && bgm.paused) playNow();
+      setTimeout(function () { if (musicOn && bgm.paused) playNow(); }, 900);
       return loadModel();
     }).then(function (lm) {
       if (!lm) return;
@@ -918,7 +911,7 @@
     gesture.raf = requestAnimationFrame(tickGesture);
     if (document.hidden) return;
     var now = performance.now();
-    if (now - gesture.last < 50) return;
+    if (now - gesture.last < 70) return;
     gesture.last = now;
 
     var v = gesture.v;
