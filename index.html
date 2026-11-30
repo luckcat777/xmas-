@@ -63,7 +63,7 @@
   .bar{
     position:absolute;left:0;right:0;
     bottom:calc(env(safe-area-inset-bottom) + 18px);
-    display:flex;justify-content:center;gap:10px;
+    display:flex;justify-content:center;gap:8px;
     padding:0 16px;
     transition:opacity .4s ease, transform .4s ease;
   }
@@ -72,7 +72,7 @@
     background:rgba(16,20,30,.55);
     -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
     color:#f0e2c6;font-size:13px;letter-spacing:.06em;
-    padding:11px 16px;border-radius:999px;
+    padding:11px 13px;border-radius:999px;
     display:flex;align-items:center;gap:6px;
     font-family:inherit;line-height:1;
     transition:transform .16s ease, background .2s ease, border-color .2s ease;
@@ -92,6 +92,10 @@
     transition:transform .16s ease,opacity .3s ease;
   }
   .sound:active{transform:scale(.9)}
+  @media (max-width:372px){
+    .btn{padding:10px 10px;font-size:12px;gap:4px}
+    .btn .ico{font-size:14px}
+  }
   .sound.off{opacity:.45}
 
   /* ---------- 提示 / 吐司 ---------- */
@@ -109,22 +113,6 @@
     z-index:30;
   }
   .toast.show{opacity:1;transform:translate(-50%,0)}
-
-  /* ---------- 摄像头预览 ---------- */
-  .cam{
-    position:absolute;right:14px;top:calc(env(safe-area-inset-top) + 66px);
-    width:86px;height:116px;border-radius:12px;overflow:hidden;
-    border:1px solid rgba(226,190,120,.35);
-    opacity:0;pointer-events:none;transform:scale(.9);
-    transition:opacity .35s ease, transform .35s ease;
-    background:#000;z-index:20;
-  }
-  .cam.show{opacity:.92;transform:scale(1)}
-  .cam video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
-  .cam .dot{
-    position:absolute;left:6px;bottom:5px;font-size:9px;letter-spacing:.08em;
-    color:#ffd98a;text-shadow:0 1px 3px #000;
-  }
 
   /* ---------- 截图分享层 ---------- */
   .shot{
@@ -174,13 +162,13 @@
 
 <div class="sound" id="soundBtn" role="button" aria-label="声音">🔊</div>
 
-<div class="cam" id="camBox">
-  <video id="cam" playsinline webkit-playsinline muted autoplay></video>
-  <div class="dot" id="camDot">● 手势</div>
-</div>
+<!-- 摄像头只用来做手势识别，不显示画面 -->
+<video id="cam" playsinline webkit-playsinline muted autoplay
+       style="position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none"></video>
 
 <div class="bar">
   <button class="btn" id="photoBtn"><span class="ico">📷</span>照片</button>
+  <button class="btn" id="musicBtn"><span class="ico">🎵</span>音乐</button>
   <button class="btn" id="handBtn"><span class="ico">✋</span>手势</button>
   <button class="btn" id="shotBtn"><span class="ico">✨</span>保存</button>
 </div>
@@ -196,6 +184,7 @@
 <div class="boot" id="boot"><span>点亮中</span></div>
 
 <input type="file" id="picker" accept="image/*" multiple style="display:none">
+<input type="file" id="audioPicker" accept="audio/*" style="display:none">
 
 <script>
 (function () {
@@ -1039,7 +1028,12 @@
     soundOn = !soundOn;
     this.textContent = soundOn ? '🔊' : '🔇';
     this.classList.toggle('off', !soundOn);
-    if (soundOn) chime([880, 1174]);
+    if (!soundOn) {
+      try { if (bgm.el) bgm.el.pause(); } catch (e) {}
+    } else {
+      chime([880, 1174]);
+      if (bgm.el && bgm.state === 'ready') tryPlayBgm();
+    }
   });
 
   $('shotClose').addEventListener('click', function () {
@@ -1087,6 +1081,29 @@
   /* =========================================================
      14. 摄像头手势（可选增强，失败自动降级）
      ========================================================= */
+  // 手势模型：懒加载 + 提前预热，点「手势」时就不用再等 10MB
+  var gestureModel = null;
+  function loadGestureModel() {
+    if (!gestureModel) {
+      gestureModel = (async function () {
+        var mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
+        var vision = await mod.FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+        );
+        return await mod.HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+            delegate: 'GPU'
+          },
+          runningMode: 'VIDEO',
+          numHands: 1
+        });
+      })();
+      gestureModel.catch(function () { gestureModel = null; });
+    }
+    return gestureModel;
+  }
+
   var cam = {
     on: false,
     stream: null,
@@ -1106,7 +1123,6 @@
       try { cam.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
       cam.stream = null;
     }
-    $('camBox').classList.remove('show');
     $('handBtn').classList.remove('on');
     $('handBtn').innerHTML = '<span class="ico">✋</span>手势';
     if (msg) toast(msg);
@@ -1143,31 +1159,19 @@
     v.muted = true;
     v.setAttribute('playsinline', '');
     try { await v.play(); } catch (e) {}
-    $('camBox').classList.add('show');
     cam.on = true;
     $('handBtn').classList.add('on');
     btn.innerHTML = '<span class="ico">✋</span>关闭';
 
-    // 加载 MediaPipe 手势模型（可能因网络失败）
-    toast('正在加载手势模型（约 10MB）…');
+    var landmarker;
     try {
-      var mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
-      var vision = await mod.FilesetResolver.forVisionTasks(
-        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
-      );
-      cam.landmarker = await mod.HandLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-          delegate: 'GPU'
-        },
-        runningMode: 'VIDEO',
-        numHands: 1
-      });
+      landmarker = await loadGestureModel();
       toast('把手放在镜头前：握拳=聚拢，张手=散开，捏合=看照片');
     } catch (err) {
       stopCamera('手势模型加载失败（网络限制），已回到触摸模式，直接点屏幕也能玩');
       return;
     }
+    cam.landmarker = landmarker;
 
     var lastVideoTime = -1;
     function tick() {
@@ -1241,6 +1245,81 @@
   });
 
   /* =========================================================
+     14.5 背景音乐
+     ========================================================= */
+  var bgm = { el: null, state: 'idle', local: false };
+
+  function ensureBgm() {
+    if (bgm.el) return bgm.el;
+    var a = new Audio();
+    a.loop = true;
+    a.volume = 0.5;
+    a.preload = 'auto';
+    a.src = 'bgm.mp3';
+    bgm.state = 'loading';
+    a.addEventListener('canplay', function () {
+      bgm.state = 'ready';
+      if (soundOn && a.paused) tryPlayBgm();
+    });
+    a.addEventListener('error', function () {
+      if (!bgm.local) bgm.state = 'failed';
+    });
+    a.addEventListener('play', function () { $('musicBtn').classList.add('on'); });
+    a.addEventListener('pause', function () { $('musicBtn').classList.remove('on'); });
+    bgm.el = a;
+    return a;
+  }
+
+  function tryPlayBgm() {
+    if (!bgm.el) return;
+    var p = bgm.el.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+
+  $('musicBtn').addEventListener('click', function () {
+    ensureBgm();
+    if (bgm.state === 'failed' || bgm.state === 'idle') {
+      $('audioPicker').click();
+      return;
+    }
+    if (bgm.el.paused) tryPlayBgm();
+    else bgm.el.pause();
+  });
+
+  $('audioPicker').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try { if (bgm.el) bgm.el.pause(); } catch (err) {}
+    var a = new Audio(URL.createObjectURL(f));
+    a.loop = true;
+    a.volume = 0.5;
+    a.addEventListener('play', function () { $('musicBtn').classList.add('on'); });
+    a.addEventListener('pause', function () { $('musicBtn').classList.remove('on'); });
+    bgm.el = a;
+    bgm.state = 'ready';
+    bgm.local = true;
+    tryPlayBgm();
+    toast('音乐已就绪 🎵');
+    e.target.value = '';
+  });
+
+  // 首次触摸：解锁音频、后台预热手势模型
+  var warmed = false;
+  function warmUp() {
+    if (warmed) return;
+    warmed = true;
+    ensureBgm();
+    if (soundOn) tryPlayBgm();
+    // 微信里摄像头用不了，就别白下 10MB 模型
+    var conn = navigator.connection || {};
+    if (!isWeChat && !conn.saveData && conn.effectiveType !== '2g' && conn.effectiveType !== 'slow-2g') {
+      loadGestureModel().catch(function () {});
+    }
+  }
+  document.addEventListener('touchstart', warmUp, { once: true, passive: true });
+  document.addEventListener('mousedown', warmUp, { once: true });
+
+  /* =========================================================
      15. 启动
      ========================================================= */
   resize();
@@ -1260,7 +1339,7 @@
   } catch (e) {}
 
   // 调试/自动化钩子（体积可忽略）
-  window.XMAS = { setMode: setMode, scene: scene, photos: photos, addPhoto: addPhotoFile, snap: snap };
+  window.XMAS = { setMode: setMode, scene: scene, photos: photos, addPhoto: addPhotoFile, snap: snap, bgm: bgm, model: function () { return gestureModel ? "loaded" : "idle"; } };
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
@@ -1279,6 +1358,8 @@
 </script>
 </body>
 </html>
+
+
 
 
 
