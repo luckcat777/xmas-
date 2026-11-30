@@ -1216,6 +1216,15 @@
   buildTree();
   loadPhotos();
   initDebug();
+
+  // 一打开就预热手势模型，不等摄像头授权；微信里（摄像头用不了）和省流网络跳过
+  (function preloadModel() {
+    var conn = navigator.connection || {};
+    if (isWeChat || conn.saveData || conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g') return;
+    setTimeout(function () {
+      loadModel().catch(function () {});
+    }, 300);
+  })();
   lastT = performance.now();
 
   window.XMAS = { setMode: setMode, scene: scene, photos: photos, gesture: gesture, readHand: readHand };
