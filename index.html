@@ -9,7 +9,7 @@
 <meta name="format-detection" content="telephone=no,email=no,address=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>圣诞快乐</title>
+<title>Merry Christmas &amp; Happy Birthday</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{height:100%;overflow:hidden;background:#04060c}
@@ -26,22 +26,18 @@
   /* ---------- 顶部文案 ---------- */
   .top{
     position:absolute;left:0;right:0;top:0;
-    padding:calc(env(safe-area-inset-top) + 34px) 24px 0;
+    padding:calc(env(safe-area-inset-top) + 56px) 20px 0;
     text-align:center;pointer-events:none;
   }
-  .eyebrow{
-    font-size:10px;letter-spacing:.42em;text-indent:.42em;
-    color:#c9a86a;opacity:.75;text-transform:uppercase;
-  }
   .title{
-    margin-top:12px;
-    font-family:"Songti SC","Noto Serif SC","Source Han Serif SC",Georgia,serif;
-    font-weight:600;
-    font-size:24px;
-    font-size:clamp(24px,7vw,36px);
-    letter-spacing:.14em;text-indent:.14em;
-    color:#ffe0a0;
-    filter:drop-shadow(0 0 18px rgba(255,190,90,.28));
+    font-family:Georgia,"Times New Roman","Songti SC",serif;
+    font-style:italic;font-weight:400;
+    font-size:15px;
+    font-size:clamp(14px,4.5vw,28px);
+    letter-spacing:.03em;
+    white-space:nowrap;
+    color:#ffdf9e;
+    filter:drop-shadow(0 0 22px rgba(255,190,90,.30));
   }
   @supports ((-webkit-background-clip:text) or (background-clip:text)){
     .title{
@@ -50,18 +46,6 @@
       color:transparent;
     }
   }
-  .sub{
-    margin-top:14px;
-    font-family:"Songti SC","Noto Serif SC",Georgia,serif;
-    font-size:13.5px;letter-spacing:.34em;text-indent:.34em;
-    color:rgba(255,214,150,.82);
-  }
-  .sub::before,.sub::after{
-    content:"";display:inline-block;vertical-align:middle;
-    width:16px;height:1px;margin:0 12px;
-    background:linear-gradient(90deg,rgba(255,214,150,0),rgba(255,214,150,.55));
-  }
-  .sub::after{background:linear-gradient(90deg,rgba(255,214,150,.55),rgba(255,214,150,0))}
 
   /* ---------- 右上角静音 ---------- */
   .sound{
@@ -114,9 +98,7 @@
 <canvas id="stage"></canvas>
 
 <div class="top">
-  <div class="eyebrow">2026 · MERRY CHRISTMAS</div>
-  <h1 class="title" id="title">圣诞快乐</h1>
-  <div class="sub" id="sub">生日快乐</div>
+  <h1 class="title" id="title">Merry Christmas &amp; Happy Birthday</h1>
 </div>
 
 <div class="sound" id="soundBtn" role="button" aria-label="声音">🔊</div>
@@ -174,9 +156,9 @@
     cv.height = Math.round(H * DPR);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
-    K = Math.min(H * (W > 900 ? 0.27 : 0.225), W * 0.46);
+    K = Math.min(H * (W > 900 ? 0.28 : 0.235), W * 0.46);
     CX = W / 2;
-    CY = H * 0.55;
+    CY = H * 0.535;
 
     buildBackground();
     buildSnow();
@@ -664,52 +646,49 @@
      ========================================================= */
   var bgm = $('bgm');
   var musicOn = true;
+  var resumeTimer = 0;
+  var resumeCount = 0;
 
-  function tryPlay() {
-    if (!bgm || !bgm.paused) return;
-    bgm.muted = !musicOn;
+  function playNow() {
+    if (!bgm) return;
     var p = bgm.play();
     if (p && p.catch) p.catch(function () {});
   }
 
-  // 每次交互都试着放一次：能自动播就直接响，不能就静音起播、一点就出声
-  function kick() {
-    if (!musicOn) return;
-    bgm.muted = false;
-    tryPlay();
+  // 只做一件事：没在播就播。已经在播则什么都不改，绝不打断
+  function ensure() {
+    if (!musicOn || !bgm || !bgm.paused) return;
+    playNow();
   }
 
-  // 1) 先直接试（部分安卓浏览器允许）
-  tryPlay();
+  playNow();
 
-  // 2) 微信内核：桥接就绪后再试（H5 自动播放的经典解法）
+  // 微信内核：桥接就绪后再试（H5 自动播放的经典解法）
   if (isWeChat) {
-    document.addEventListener('WeixinJSBridgeReady', function () {
-      bgm.muted = false;
-      tryPlay();
-    }, false);
+    document.addEventListener('WeixinJSBridgeReady', playNow, false);
     if (window.WeixinJSBridge) {
-      try {
-        window.WeixinJSBridge.invoke('getNetworkType', {}, function () {
-          bgm.muted = false;
-          tryPlay();
-        });
-      } catch (e) {}
+      try { window.WeixinJSBridge.invoke('getNetworkType', {}, playNow); } catch (e) {}
     }
   }
 
-  // 3) 被拦 → 先静音跑起来，等第一次触摸/点击再出声
-  setTimeout(function () {
-    if (bgm && bgm.paused) {
-      bgm.muted = true;
-      tryPlay();
-    }
-  }, 600);
-
+  // 第一次触摸/点击把音乐带起来；之后的任何点击都不会再动音频
   ['touchend', 'click', 'keydown'].forEach(function (ev) {
-    document.addEventListener(ev, kick, { passive: true });
+    document.addEventListener(ev, ensure, { passive: true });
   });
-  bgm.addEventListener('canplaythrough', function () { if (bgm.paused) tryPlay(); });
+
+  // 万一被系统或内核暂停，自动拉回
+  bgm.addEventListener('playing', function () { resumeCount = 0; });
+  bgm.addEventListener('pause', function () {
+    if (!musicOn || document.hidden || resumeCount > 40) return;
+    clearTimeout(resumeTimer);
+    resumeTimer = setTimeout(function () {
+      if (bgm.paused && musicOn) { resumeCount++; playNow(); }
+    }, 140);
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && musicOn && bgm.paused) playNow();
+  });
+  bgm.addEventListener('canplaythrough', function () { if (bgm.paused) playNow(); });
 
   $('soundBtn').addEventListener('click', function (e) {
     e.stopPropagation();
@@ -739,16 +718,6 @@
   buildTree();
   lastT = performance.now();
 
-  // ?to=某某  定制称呼
-  try {
-    var to = new URLSearchParams(location.search).get('to');
-    if (to) {
-      $('title').textContent = '圣诞快乐';
-      $('sub').textContent = '生日快乐，' + to;
-      document.title = '圣诞快乐，' + to;
-    }
-  } catch (e) {}
-
   window.XMAS = { setMode: setMode, scene: scene };
 
   document.addEventListener('visibilitychange', function () {
@@ -762,4 +731,5 @@
 </script>
 </body>
 </html>
+
 
