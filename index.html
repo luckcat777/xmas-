@@ -135,7 +135,9 @@
     spin: 0.16,
     dragYaw: 0,
     dragPitch: 0,
-    dragging: false
+    dragging: false,
+    focusIndex: -1,
+    focusT: 0
   };
 
   var particles = [];
@@ -446,20 +448,31 @@
   function setMode(m) {
     scene.mode = m;
     var tree = m === 'tree';
+
+    if (m === 'focus') {
+      if (scene.focusIndex < 0) scene.focusIndex = 0;
+      scene.focusT = 0;
+    } else {
+      scene.focusIndex = -1;
+    }
+
     for (var i = 0; i < particles.length; i++) {
       var p = particles[i];
       if (tree) { p.tx = p.bx; p.ty = p.by; p.tz = p.bz; }
       else { p.tx = p.sx; p.ty = p.sy; p.tz = p.sz; }
     }
+
     for (var j = 0; j < photos.length; j++) {
       var q = photos[j];
       if (tree) { q.tx = q.bx; q.ty = q.by; q.tz = q.bz; }
       else { q.tx = q.sx; q.ty = q.sy; q.tz = q.sz; }
     }
-    scene.spin = tree ? 0.16 : 0.06;
+
+    scene.spin = tree ? 0.16 : (m === 'focus' ? 0.03 : 0.06);
   }
 
   function tap() {
+    if (scene.mode === 'focus') { setMode('scatter'); return; }
     setMode(scene.mode === 'tree' ? 'scatter' : 'tree');
   }
 
@@ -502,6 +515,9 @@
       scene.pitch += scene.dragPitch;
     }
     scene.pitch = clamp(scene.pitch, -0.55, 0.65);
+
+    if (scene.mode === 'focus') scene.focusT = Math.min(1, scene.focusT + dt * 4.2);
+    else scene.focusT = Math.max(0, scene.focusT - dt * 6.5);
 
     for (i = 0; i < particles.length; i++) {
       p = particles[i];
@@ -553,6 +569,7 @@
     var photoBack = [], photoFront = [];
     if (photos.length) {
       for (var q = 0; q < photos.length; q++) {
+        if (scene.mode === 'focus' && q === scene.focusIndex) continue;
         var ph = photos[q];
         var pd = project(ph.cx, ph.cy, ph.cz, { x: 0, y: 0, z: 0, p: 1 });
         var pw = Math.min(0.29 * K * pd.p, W * 0.17);
@@ -574,6 +591,7 @@
       var depth = clamp((pr.z + 1.35) / 2.7, 0, 1);
       var tw = 0.68 + 0.32 * Math.sin(time * p.tw + p.ph);
       var alpha = (0.26 + 0.56 * depth) * tw;
+      if (scene.mode === 'focus') alpha *= 0.45;
       var tipFade = p.t > 0.9 ? 0.55 : 1;
       var size = p.s * K * pr.p * 7.4 * tipFade;
       if (size < 1.2) size = 1.2;
@@ -600,6 +618,36 @@
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+
+    // ---- 聚焦大图 ----
+    if (scene.focusT > 0.01 && scene.focusIndex >= 0 && photos[scene.focusIndex]) {
+      var ft = scene.focusT;
+      var fe = 1 - Math.pow(1 - ft, 3);
+      var fp = photos[scene.focusIndex];
+
+      ctx.fillStyle = 'rgba(3,5,10,' + (0.66 * fe) + ')';
+      ctx.fillRect(0, 0, W, H);
+
+      var fr = fp.sprite.height / fp.sprite.width;
+      var maxW = Math.min(W * 0.74, 330);
+      var maxH = H * 0.55;
+      var ww = maxW;
+      var hh = ww * fr;
+      if (hh > maxH) { hh = maxH; ww = hh / fr; }
+
+      var sc = 0.62 + 0.38 * fe;
+      ww *= sc; hh *= sc;
+
+      ctx.save();
+      ctx.globalAlpha = fe;
+      ctx.translate(W / 2, H * 0.46);
+      ctx.rotate((1 - fe) * 0.06);
+      ctx.shadowColor = 'rgba(255,190,110,0.45)';
+      ctx.shadowBlur = 46;
+      ctx.drawImage(fp.sprite, -ww / 2, -hh / 2, ww, hh);
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
   }
 
   function drawStar() {
@@ -940,8 +988,14 @@
     if (!same || now < gesture.cool) return;
 
     gesture.cool = now + 1000;
-    if (gesture.hist[0] === 'fist' && scene.mode !== 'tree') setMode('tree');
-    if (gesture.hist[0] === 'open' && scene.mode !== 'scatter') setMode('scatter');
+    var hand = gesture.hist[0];
+    if (hand === 'fist') { if (scene.mode !== 'tree') setMode('tree'); }
+    else if (hand === 'open') { if (scene.mode !== 'scatter') setMode('scatter'); }
+    else if (hand === 'pinch' && photos.length) {
+      if (scene.mode === 'focus') scene.focusIndex = (scene.focusIndex + 1) % photos.length;
+      else scene.focusIndex = Math.floor(Math.random() * photos.length);
+      setMode('focus');
+    }
   }
 
   function dist2(a, b) {
@@ -955,6 +1009,8 @@
     var tips = [8, 12, 16, 20], sum = 0;
     for (var i = 0; i < 4; i++) sum += dist2(lm[tips[i]], wrist);
     var ratio = sum / 4 / scale;
+    var pinch = dist2(lm[4], lm[8]) / scale;
+    if (pinch < 0.32) return 'pinch';
     if (ratio < 1.95) return 'fist';
     if (ratio > 2.45) return 'open';
     return null;
@@ -1005,6 +1061,7 @@
 </script>
 </body>
 </html>
+
 
 
 
