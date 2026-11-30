@@ -841,7 +841,7 @@
   // 万一被系统或内核暂停，自动拉回
   bgm.addEventListener('playing', function () { resumeCount = 0; });
   bgm.addEventListener('pause', function () {
-    if (!musicOn || document.hidden || resumeCount > 40) return;
+    if (!musicOn || document.hidden || resumeCount > 3) return;
     clearTimeout(resumeTimer);
     resumeTimer = setTimeout(function () {
       if (bgm.paused && musicOn) { resumeCount++; playNow(); }
@@ -856,11 +856,6 @@
   ['touchend', 'click', 'mousedown', 'keydown'].forEach(function (ev) {
     document.addEventListener(ev, function () { interacted = true; }, { passive: true });
   });
-
-  setInterval(function () {
-    if (!musicOn || !interacted || document.hidden) return;
-    if (bgm && bgm.paused) playNow();
-  }, 1500);
 
   $('soundBtn').addEventListener('click', function (e) {
     e.stopPropagation();
@@ -957,7 +952,7 @@
       if (p && p.catch) p.catch(function () {});
       gesture.on = true;
       gesture.busy = false;
-      dbgText('摄像头已开');
+      dbgText('模型加载中…');
       // 某些系统一开摄像头就会把 <audio> 掐掉，这里补两次
       if (musicOn && bgm.paused) playNow();
       setTimeout(function () { if (musicOn && bgm.paused) playNow(); }, 900);
@@ -970,7 +965,7 @@
       tickGesture();
     }).catch(function (e) {
       gesture.busy = false;
-      dbgText('摄像头失败 ' + ((e && e.name) || ''));
+      dbgText('失败：' + ((e && e.name) || e && e.message || '未知'));
     });
   }
 
@@ -997,12 +992,15 @@
     var lmk = res.landmarks[0];
     drawLandmarks(lmk);
     var g = readHand(lmk);
+    frames++;
     if (!g) {
       gesture.hist.length = 0;
       dbgText('手在，但姿态不明');
       return;
     }
-    dbgText('识别：' + ({ fist: '握拳', open: '张开', pinch: '捏合' }[g] || g));
+    var nowT = performance.now();
+    if (nowT - fpsT > 1000) { fps = frames; frames = 0; fpsT = nowT; }
+    dbgText('识别：' + ({ fist: '握拳', open: '张开', pinch: '捏合' }[g] || g) + ' ' + fps + 'fps');
 
     gesture.hist.push(g);
     if (gesture.hist.length > 5) gesture.hist.shift();
@@ -1119,6 +1117,8 @@
     [13,17],[17,18],[18,19],[19,20],
     [0,17]
   ];
+
+  var frames = 0, fpsT = 0, fps = 0;
 
   function drawLandmarks(lm) {
     if (!dbg.g) return;
