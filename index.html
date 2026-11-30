@@ -824,15 +824,23 @@
   function loadModel() {
     if (!gesture.model) {
       gesture.model = (async function () {
-        // 库：jsDelivr 拿不到就换 unpkg
-        var mod, wasm;
-        try {
-          mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
-          wasm = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
-        } catch (e1) {
-          mod = await import('https://unpkg.com/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
-          wasm = 'https://unpkg.com/@mediapipe/tasks-vision@0.10.14/wasm';
+        // 库：几个 CDN 依次尝试，总有一个能通
+        var sources = [
+          ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',
+           'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'],
+          ['https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',
+           'https://fastly.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'],
+          ['https://unpkg.com/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs',
+           'https://unpkg.com/@mediapipe/tasks-vision@0.10.14/wasm']
+        ];
+        var mod = null, wasm = '';
+        for (var s = 0; s < sources.length && !mod; s++) {
+          try {
+            mod = await import(sources[s][0]);
+            wasm = sources[s][1];
+          } catch (e1) {}
         }
+        if (!mod) throw new Error('vision lib unavailable');
         var vision = await mod.FilesetResolver.forVisionTasks(wasm);
 
         function opts(path, delegate) {
