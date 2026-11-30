@@ -107,6 +107,10 @@
 <!-- 背景音乐：同目录 bgm.mp3；找不到就静默 -->
 <audio id="bgm" src="bgm.mp3" loop preload="auto" playsinline webkit-playsinline></audio>
 
+<!-- 手势识别用的摄像头：只取画面，不显示 -->
+<video id="cam" playsinline webkit-playsinline muted autoplay
+       style="position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none"></video>
+
 <div class="boot" id="boot"><span>点亮中</span></div>
 
 <script>
@@ -453,6 +457,7 @@
       else { q.tx = q.sx; q.ty = q.sy; q.tz = q.sz; }
     }
     scene.spin = tree ? 0.16 : 0.06;
+    chime(tree ? [784, 988] : [523, 784]);
   }
 
   function tap() {
@@ -841,6 +846,132 @@
   });
 
   /* =========================================================
+     11.5 手势识别：进来就自动开，失败静默
+     ========================================================= */
+  var gesture = {
+    on: false, busy: false, stream: null, v: $('cam'),
+    model: null, lm: null, raf: 0, last: 0, hist: [], cool: 0
+  };
+
+  function loadModel() {
+    if (!gesture.model) {
+      gesture.model = (async function () {
+        var mod = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
+        var vision = await mod.FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+        );
+        return await mod.HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+            delegate: 'GPU'
+          },
+          runningMode: 'VIDEO',
+          numHands: 1
+        });
+      })();
+      gesture.model.catch(function () { gesture.model = null; });
+    }
+    return gesture.model;
+  }
+
+  function stopGesture() {
+    gesture.on = false;
+    if (gesture.raf) cancelAnimationFrame(gesture.raf);
+    gesture.raf = 0;
+    if (gesture.stream) {
+      try { gesture.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      gesture.stream = null;
+    }
+  }
+
+  function startGesture() {
+    if (gesture.on || gesture.busy) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    gesture.busy = true;
+
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    }).then(function (stream) {
+      gesture.stream = stream;
+      var v = gesture.v;
+      v.srcObject = stream;
+      v.muted = true;
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+      gesture.on = true;
+      gesture.busy = false;
+      return loadModel();
+    }).then(function (lm) {
+      if (!lm) return;
+      gesture.lm = lm;
+      gesture.last = 0;
+      gesture.hist = [];
+      tickGesture();
+    }).catch(function () {
+      gesture.busy = false;   // 静默失败，不影响触摸玩法
+    });
+  }
+
+  function tickGesture() {
+    if (!gesture.on) return;
+    gesture.raf = requestAnimationFrame(tickGesture);
+    if (document.hidden) return;
+    var now = performance.now();
+    if (now - gesture.last < 50) return;
+    gesture.last = now;
+
+    var v = gesture.v;
+    if (v.readyState < 2) return;
+    var res;
+    try { res = gesture.lm.detectForVideo(v, now); } catch (e) { return; }
+    if (!res || !res.landmarks || !res.landmarks.length) { gesture.hist.length = 0; return; }
+
+    var g = readHand(res.landmarks[0]);
+    if (!g) { gesture.hist.length = 0; return; }
+
+    gesture.hist.push(g);
+    if (gesture.hist.length > 5) gesture.hist.shift();
+    if (gesture.hist.length < 5) return;
+
+    var same = true;
+    for (var i = 1; i < gesture.hist.length; i++) if (gesture.hist[i] !== gesture.hist[0]) same = false;
+    if (!same || now < gesture.cool) return;
+
+    gesture.cool = now + 1000;
+    if (gesture.hist[0] === 'fist' && scene.mode !== 'tree') setMode('tree');
+    if (gesture.hist[0] === 'open' && scene.mode !== 'scatter') setMode('scatter');
+  }
+
+  function dist2(a, b) {
+    var dx = a.x - b.x, dy = a.y - b.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function readHand(lm) {
+    var wrist = lm[0], mcp = lm[9];
+    var scale = dist2(wrist, mcp) || 0.1;
+    var tips = [8, 12, 16, 20], sum = 0;
+    for (var i = 0; i < 4; i++) sum += dist2(lm[tips[i]], wrist);
+    var ratio = sum / 4 / scale;
+    if (ratio < 1.95) return 'fist';
+    if (ratio > 2.45) return 'open';
+    return null;
+  }
+
+  // 进来就自动开；iOS 首次会被系统拦，等第一次触摸再补一次
+  setTimeout(startGesture, 900);
+  window.addEventListener('touchend', function () { if (!gesture.on) startGesture(); }, { once: true });
+  window.addEventListener('mousedown', function () { if (!gesture.on) startGesture(); }, { once: true });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (gesture.raf) { cancelAnimationFrame(gesture.raf); gesture.raf = 0; }
+    } else if (gesture.on && !gesture.raf) {
+      tickGesture();
+    }
+  });
+
+  /* =========================================================
      12. UI
      ========================================================= */
   var toastTimer = 0;
@@ -860,7 +991,7 @@
   loadPhotos();
   lastT = performance.now();
 
-  window.XMAS = { setMode: setMode, scene: scene, photos: photos };
+  window.XMAS = { setMode: setMode, scene: scene, photos: photos, gesture: gesture, readHand: readHand };
 
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) lastT = performance.now();
@@ -873,6 +1004,8 @@
 </script>
 </body>
 </html>
+
+
 
 
 
