@@ -1077,7 +1077,7 @@
   /* =========================================================
      11.8 调试面板（临时：显示摄像头画面 + 识别状态）
      ========================================================= */
-  var DBG = true;
+  var DBG = /[?&]debug=1/.test(location.search);
   var dbg = { canvas: null, g: null, label: null, music: null };
 
   function initDebug() {
@@ -1240,6 +1240,7 @@
 </script>
 </body>
 </html>
+
 
 
 
