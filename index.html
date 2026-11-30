@@ -947,6 +947,7 @@
       if (p && p.catch) p.catch(function () {});
       gesture.on = true;
       gesture.busy = false;
+      dbgText('摄像头已开');
       // 某些系统一开摄像头就会把 <audio> 掐掉，这里补两次
       if (musicOn && bgm.paused) playNow();
       setTimeout(function () { if (musicOn && bgm.paused) playNow(); }, 900);
@@ -957,8 +958,9 @@
       gesture.last = 0;
       gesture.hist = [];
       tickGesture();
-    }).catch(function () {
-      gesture.busy = false;   // 静默失败，不影响触摸玩法
+    }).catch(function (e) {
+      gesture.busy = false;
+      dbgText('摄像头失败 ' + ((e && e.name) || ''));
     });
   }
 
@@ -974,10 +976,23 @@
     if (v.readyState < 2) return;
     var res;
     try { res = gesture.lm.detectForVideo(v, now); } catch (e) { return; }
-    if (!res || !res.landmarks || !res.landmarks.length) { gesture.hist.length = 0; return; }
 
-    var g = readHand(res.landmarks[0]);
-    if (!g) { gesture.hist.length = 0; return; }
+    if (!res || !res.landmarks || !res.landmarks.length) {
+      gesture.hist.length = 0;
+      drawLandmarks(null);
+      dbgText('未检测到手');
+      return;
+    }
+
+    var lmk = res.landmarks[0];
+    drawLandmarks(lmk);
+    var g = readHand(lmk);
+    if (!g) {
+      gesture.hist.length = 0;
+      dbgText('手在，但姿态不明');
+      return;
+    }
+    dbgText('识别：' + ({ fist: '握拳', open: '张开', pinch: '捏合' }[g] || g));
 
     gesture.hist.push(g);
     if (gesture.hist.length > 5) gesture.hist.shift();
@@ -1029,6 +1044,77 @@
   });
 
   /* =========================================================
+     11.8 调试面板（临时：显示摄像头画面 + 识别状态）
+     ========================================================= */
+  var DBG = true;
+  var dbg = { canvas: null, g: null, label: null };
+
+  function initDebug() {
+    if (!DBG) return;
+    var v = gesture.v;
+    v.style.cssText = 'position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));' +
+      'width:108px;height:144px;object-fit:cover;transform:scaleX(-1);' +
+      'border-radius:10px;border:1px solid rgba(226,190,120,.45);background:#000;opacity:1;z-index:60';
+
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));' +
+      'width:108px;height:144px;z-index:61;pointer-events:none';
+
+    var c2 = document.createElement('canvas');
+    c2.width = 216;
+    c2.height = 288;
+    c2.style.cssText = 'width:108px;height:144px;display:block';
+    box.appendChild(c2);
+    document.body.appendChild(box);
+
+    var label = document.createElement('div');
+    label.style.cssText = 'position:fixed;right:12px;bottom:calc(162px + env(safe-area-inset-bottom));' +
+      'width:108px;text-align:center;font-size:10px;line-height:1.5;color:#ffd98a;' +
+      'text-shadow:0 1px 3px #000;z-index:61;pointer-events:none;font-family:-apple-system,Arial,sans-serif';
+    label.textContent = '等待摄像头';
+    document.body.appendChild(label);
+
+    dbg.canvas = c2;
+    dbg.g = c2.getContext('2d');
+    dbg.label = label;
+  }
+
+  function dbgText(s) {
+    if (dbg.label) dbg.label.textContent = s;
+  }
+
+  var HAND_LINKS = [
+    [0,1],[1,2],[2,3],[3,4],
+    [0,5],[5,6],[6,7],[7,8],
+    [5,9],[9,10],[10,11],[11,12],
+    [9,13],[13,14],[14,15],[15,16],
+    [13,17],[17,18],[18,19],[19,20],
+    [0,17]
+  ];
+
+  function drawLandmarks(lm) {
+    if (!dbg.g) return;
+    var g2 = dbg.g;
+    g2.clearRect(0, 0, 216, 288);
+    if (!lm) return;
+    g2.strokeStyle = 'rgba(120,255,180,0.85)';
+    g2.lineWidth = 2;
+    for (var i = 0; i < HAND_LINKS.length; i++) {
+      var a = lm[HAND_LINKS[i][0]], b = lm[HAND_LINKS[i][1]];
+      g2.beginPath();
+      g2.moveTo((1 - a.x) * 216, a.y * 288);
+      g2.lineTo((1 - b.x) * 216, b.y * 288);
+      g2.stroke();
+    }
+    g2.fillStyle = 'rgba(255,220,140,0.95)';
+    for (var k = 0; k < lm.length; k++) {
+      g2.beginPath();
+      g2.arc((1 - lm[k].x) * 216, lm[k].y * 288, 2.4, 0, 6.2832);
+      g2.fill();
+    }
+  }
+
+  /* =========================================================
      12. UI
      ========================================================= */
   var toastTimer = 0;
@@ -1046,6 +1132,7 @@
   resize();
   buildTree();
   loadPhotos();
+  initDebug();
   lastT = performance.now();
 
   window.XMAS = { setMode: setMode, scene: scene, photos: photos, gesture: gesture, readHand: readHand };
