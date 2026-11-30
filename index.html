@@ -329,6 +329,114 @@
   }
 
   /* =========================================================
+     4.5 照片云
+     ========================================================= */
+  var photos = [];
+  var PHOTO_TOTAL = 5;
+
+  function roundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+
+  function makePolaroid(img) {
+    var FW = 300, PAD = 14, BOTTOM = 44;
+    var FH = PAD + 272 + BOTTOM;
+    var c = document.createElement('canvas');
+    c.width = FW; c.height = FH;
+    var g = c.getContext('2d');
+
+    // 相纸
+    g.fillStyle = '#f8f3e8';
+    roundRect(g, 0, 0, FW, FH, 3);
+    g.fill();
+
+    // 照片（cover 裁切）
+    var box = 272;
+    var iw = img.naturalWidth || img.width;
+    var ih = img.naturalHeight || img.height;
+    var scale = Math.max(box / iw, box / ih);
+    var dw = iw * scale, dh = ih * scale;
+    g.save();
+    g.beginPath();
+    g.rect(PAD, PAD, box, box);
+    g.clip();
+    g.drawImage(img, PAD + (box - dw) / 2, PAD + (box - dh) / 2, dw, dh);
+    // 一点暖调
+    g.globalCompositeOperation = 'soft-light';
+    g.fillStyle = 'rgba(255,178,92,0.16)';
+    g.fillRect(PAD, PAD, box, box);
+    g.restore();
+
+    // 底部小字
+    g.fillStyle = 'rgba(126,100,60,0.78)';
+    g.font = '600 12px Georgia, serif';
+    g.textAlign = 'center';
+    g.fillText('2026 · 12 · 25', FW / 2, FH - 15);
+
+    return c;
+  }
+
+  function placePhoto(img, idx) {
+    var sprite = makePolaroid(img);
+    var ang = idx * 2.39996 + 0.7;
+    var t = 0.16 + 0.46 * ((idx * 0.618034 + 0.36) % 1);
+    var rr = 0.86 * Math.pow(1 - t, 0.92) * 1.08 + 0.11;
+    var y = -1.1 + 2.2 * t;
+
+    var p = {
+      sprite: sprite,
+      bx: Math.cos(ang) * rr, by: y, bz: Math.sin(ang) * rr,
+      sx: 0, sy: 0, sz: 0,
+      cx: Math.cos(ang) * rr * 2.6,
+      cy: y * 2.6,
+      cz: Math.sin(ang) * rr * 2.6,
+      tx: 0, ty: 0, tz: 0,
+      rot: (idx % 2 ? 0.075 : -0.075) + rand(-0.03, 0.03),
+      rate: 2.4 + Math.random() * 1.4
+    };
+
+    var a2 = idx * 2.39996 + 1.1;
+    var rad2 = 0.52 + 0.20 * (idx % 3);
+    p.sx = Math.cos(a2) * rad2 * 1.10;
+    p.sy = Math.sin(a2) * rad2 * 1.15;
+    p.sz = (idx % 2 ? 0.40 : -0.40);
+
+    p.tx = p.bx; p.ty = p.by; p.tz = p.bz;
+    photos.push(p);
+  }
+
+  function loadPhotos() {
+    for (var i = 1; i <= PHOTO_TOTAL; i++) {
+      (function (idx) {
+        setTimeout(function () {
+          var img = new Image();
+          img.onload = function () { placePhoto(img, idx); };
+          img.src = 'photos/' + idx + '.jpg';
+        }, 320 * (idx - 1));
+      })(i);
+    }
+  }
+
+  function drawPhoto(ph, d, w) {
+    var h = w * (ph.sprite.height / ph.sprite.width);
+    ctx.save();
+    ctx.translate(d.x, d.y);
+    ctx.rotate(ph.rot);
+    ctx.globalAlpha = 0.96;
+    ctx.shadowColor = 'rgba(255,190,110,0.32)';
+    ctx.shadowBlur = 18;
+    ctx.drawImage(ph.sprite, -w / 2, -h / 2, w, h);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  /* =========================================================
      5. 形态切换
      ========================================================= */
   function setMode(m) {
@@ -338,6 +446,11 @@
       var p = particles[i];
       if (tree) { p.tx = p.bx; p.ty = p.by; p.tz = p.bz; }
       else { p.tx = p.sx; p.ty = p.sy; p.tz = p.sz; }
+    }
+    for (var j = 0; j < photos.length; j++) {
+      var q = photos[j];
+      if (tree) { q.tx = q.bx; q.ty = q.by; q.tz = q.bz; }
+      else { q.tx = q.sx; q.ty = q.sy; q.tz = q.sz; }
     }
     scene.spin = tree ? 0.16 : 0.06;
   }
@@ -425,6 +538,14 @@
       p.cz += (p.tz - p.cz) * a;
     }
 
+    for (i = 0; i < photos.length; i++) {
+      var q = photos[i];
+      var b = 1 - Math.exp(-dt * q.rate);
+      q.cx += (q.tx - q.cx) * b;
+      q.cy += (q.ty - q.cy) * b;
+      q.cz += (q.tz - q.cz) * b;
+    }
+
     for (i = 0; i < snow.length; i++) {
       var s = snow[i];
       s.y += s.vy * dt;
@@ -455,6 +576,22 @@
     }
     ctx.globalAlpha = 1;
 
+    // 照片：背面的先画（会被粒子辉光盖住），正面的画在粒子之后
+    var photoBack = [], photoFront = [];
+    if (photos.length) {
+      for (var q = 0; q < photos.length; q++) {
+        var ph = photos[q];
+        var pd = project(ph.cx, ph.cy, ph.cz, { x: 0, y: 0, z: 0, p: 1 });
+        var pw = Math.min(0.29 * K * pd.p, W * 0.17);
+        if (pw < 8) continue;
+        var rec = { d: pd, w: pw, ph: ph };
+        if (pd.z < 0) photoBack.push(rec); else photoFront.push(rec);
+      }
+      photoBack.sort(function (a, b) { return a.d.z - b.d.z; });
+      photoFront.sort(function (a, b) { return a.d.z - b.d.z; });
+      for (var r = 0; r < photoBack.length; r++) drawPhoto(photoBack[r].ph, photoBack[r].d, photoBack[r].w);
+    }
+
     ctx.globalCompositeOperation = 'lighter';
     for (var j = 0; j < particles.length; j++) {
       var p = particles[j];
@@ -473,6 +610,10 @@
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+
+    for (var rf = 0; rf < photoFront.length; rf++) {
+      drawPhoto(photoFront[rf].ph, photoFront[rf].d, photoFront[rf].w);
+    }
 
     drawStar();
 
@@ -716,9 +857,10 @@
      ========================================================= */
   resize();
   buildTree();
+  loadPhotos();
   lastT = performance.now();
 
-  window.XMAS = { setMode: setMode, scene: scene };
+  window.XMAS = { setMode: setMode, scene: scene, photos: photos };
 
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) lastT = performance.now();
@@ -731,6 +873,9 @@
 </script>
 </body>
 </html>
+
+
+
 
 
 
