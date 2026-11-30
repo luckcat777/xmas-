@@ -852,6 +852,16 @@
   });
   bgm.addEventListener('canplaythrough', function () { if (bgm.paused) playNow(); });
 
+  var interacted = false;
+  ['touchend', 'click', 'mousedown', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { interacted = true; }, { passive: true });
+  });
+
+  setInterval(function () {
+    if (!musicOn || !interacted || document.hidden) return;
+    if (bgm && bgm.paused) playNow();
+  }, 1500);
+
   $('soundBtn').addEventListener('click', function (e) {
     e.stopPropagation();
     musicOn = !musicOn;
@@ -1047,7 +1057,7 @@
      11.8 调试面板（临时：显示摄像头画面 + 识别状态）
      ========================================================= */
   var DBG = true;
-  var dbg = { canvas: null, g: null, label: null };
+  var dbg = { canvas: null, g: null, label: null, music: null };
 
   function initDebug() {
     if (!DBG) return;
@@ -1074,6 +1084,14 @@
     label.textContent = '等待摄像头';
     document.body.appendChild(label);
 
+    var label2 = document.createElement('div');
+    label2.style.cssText = 'position:fixed;right:12px;bottom:calc(178px + env(safe-area-inset-bottom));' +
+      'width:108px;text-align:center;font-size:10px;line-height:1.5;color:#8fd6ff;' +
+      'text-shadow:0 1px 3px #000;z-index:61;pointer-events:none;font-family:-apple-system,Arial,sans-serif';
+    label2.textContent = '音乐：—';
+    document.body.appendChild(label2);
+    dbg.music = label2;
+
     dbg.canvas = c2;
     dbg.g = c2.getContext('2d');
     dbg.label = label;
@@ -1082,6 +1100,16 @@
   function dbgText(s) {
     if (dbg.label) dbg.label.textContent = s;
   }
+
+  setInterval(function () {
+    if (!dbg.music) return;
+    if (!bgm) return;
+    var t = bgm.currentTime.toFixed(1);
+    if (bgm.error) dbg.music.textContent = '音乐：加载失败';
+    else if (bgm.paused) dbg.music.textContent = '音乐：暂停 ' + t + 's';
+    else if (bgm.muted) dbg.music.textContent = '音乐：静音 ' + t + 's';
+    else dbg.music.textContent = '音乐：播放 ' + t + 's';
+  }, 700);
 
   var HAND_LINKS = [
     [0,1],[1,2],[2,3],[3,4],
