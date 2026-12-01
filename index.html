@@ -240,17 +240,18 @@
   /* =========================================================
      3. 粒子精灵
      ========================================================= */
-  var PALETTE = [
-    [ 46, 180, 116],
-    [110, 236, 168],
-    [255, 205, 122],
-    [255, 168,  64],
-    [255,  92, 110],
-    [255, 246, 224]
+  var THEMES = [
+    { c: [[ 46,180,116],[110,236,168],[255,205,122],[255,168, 64],[255, 92,110],[255,246,224]] },
+    { c: [[142, 63, 82],[255,158,196],[255,214,160],[255,176,102],[232, 56, 95],[255,244,240]] },
+    { c: [[ 42, 95,138],[127,216,255],[217,242,255],[102,184,232],[160,232,255],[255,255,255]] },
+    { c: [[107, 74, 31],[232,192,120],[255,223,154],[255,179, 71],[255,107, 74],[255,246,224]] }
   ];
 
-  var sprites = (function () {
-    var arr = [];
+  var PALETTE = THEMES[0].c.slice();
+  var sprites = [];
+
+  function buildSprites() {
+    sprites = [];
     for (var p = 0; p < PALETTE.length; p++) {
       var col = PALETTE[p];
       var s = 64;
@@ -265,10 +266,219 @@
       grd.addColorStop(1, 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0)');
       g.fillStyle = grd;
       g.fillRect(0, 0, s, s);
-      arr.push(c);
+      sprites.push(c);
     }
-    return arr;
-  })();
+  }
+
+  /* =========================================================
+     4.2 主题切换（自动 + 双击）
+     ========================================================= */
+  var theme = { idx: 0, from: PALETTE, to: PALETTE, t: 1, due: 14 };
+
+  function mixPalette(a, b, k) {
+    var out = [];
+    for (var i = 0; i < a.length; i++) {
+      out.push([
+        Math.round(a[i][0] + (b[i][0] - a[i][0]) * k),
+        Math.round(a[i][1] + (b[i][1] - a[i][1]) * k),
+        Math.round(a[i][2] + (b[i][2] - a[i][2]) * k)
+      ]);
+    }
+    return out;
+  }
+
+  function goTheme(i) {
+    theme.idx = (i + THEMES.length) % THEMES.length;
+    theme.from = PALETTE;
+    theme.to = THEMES[theme.idx].c;
+    theme.t = 0;
+    theme.due = 14;
+    buildDeerSprites();
+  }
+
+  /* =========================================================
+     4.3 麋鹿 + 礼物
+     ========================================================= */
+  var deerSprites = { front: null, back: null };
+  var deerList = [];
+  var giftList = [];
+
+  function makeDeerSprite(rgb, dim) {
+    var W = 150, H = 170;
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    g.translate(W / 2, H * 0.62);
+
+    var stroke = 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (dim ? 0.5 : 0.95) + ')';
+    g.strokeStyle = stroke;
+    g.fillStyle = stroke;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.shadowColor = 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.8)';
+    g.shadowBlur = 14;
+
+    // 身体
+    g.beginPath();
+    g.ellipse(0, 0, 30, 14, -0.06, 0, 6.2832);
+    g.fill();
+
+    // 腿
+    g.lineWidth = 4.5;
+    var legs = [[-20, 8, -24, 44], [-8, 10, -6, 46], [12, 10, 16, 45], [22, 8, 28, 43]];
+    for (var i = 0; i < legs.length; i++) {
+      g.beginPath();
+      g.moveTo(legs[i][0], legs[i][1]);
+      g.lineTo(legs[i][2], legs[i][3]);
+      g.stroke();
+    }
+
+    // 脖子
+    g.lineWidth = 9;
+    g.beginPath();
+    g.moveTo(20, -4);
+    g.quadraticCurveTo(30, -24, 38, -34);
+    g.stroke();
+
+    // 头
+    g.save();
+    g.translate(44, -40);
+    g.rotate(0.35);
+    g.beginPath();
+    g.ellipse(0, 0, 12, 7.5, 0, 0, 6.2832);
+    g.fill();
+    g.restore();
+
+    // 耳朵
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(46, -46);
+    g.lineTo(52, -56);
+    g.stroke();
+
+    // 鹿角
+    g.lineWidth = 2.6;
+    var a = [[42, -46, 34, -62], [34, -62, 28, -70], [34, -62, 40, -72],
+             [42, -46, 46, -64], [46, -64, 40, -74], [46, -64, 54, -70]];
+    for (var k = 0; k < a.length; k++) {
+      g.beginPath();
+      g.moveTo(a[k][0], a[k][1]);
+      g.lineTo(a[k][2], a[k][3]);
+      g.stroke();
+    }
+
+    // 尾巴
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(-28, -6);
+    g.lineTo(-36, -14);
+    g.stroke();
+
+    return c;
+  }
+
+  function buildDeerSprites() {
+    var rgb = PALETTE[5];
+    deerSprites.front = makeDeerSprite(rgb, false);
+    deerSprites.back = makeDeerSprite(rgb, true);
+  }
+
+  function buildDeer() {
+    deerList = [];
+    var n = 5;
+    for (var i = 0; i < n; i++) {
+      deerList.push({
+        ang: (i / n) * 6.2832 + rand(-0.3, 0.3),
+        sp: rand(0.05, 0.11) * (Math.random() < 0.5 ? 1 : -1),
+        ph: rand(0, 6.2832),
+        hop: rand(0.8, 1.3),
+        scale: rand(0.85, 1.15)
+      });
+    }
+  }
+
+  function buildGifts() {
+    giftList = [];
+    var n = 6;
+    for (var i = 0; i < n; i++) {
+      var a = (i / n) * 6.2832 + 0.4;
+      var r = rand(0.94, 1.14);
+      giftList.push({
+        x: Math.cos(a) * r,
+        z: Math.sin(a) * r,
+        w: rand(0.075, 0.125),
+        h: rand(0.07, 0.115),
+        rot: rand(-0.12, 0.12),
+        tilt: rand(-0.05, 0.05)
+      });
+    }
+  }
+
+  function drawDeer(back) {
+    var spr = back ? deerSprites.back : deerSprites.front;
+    if (!spr) return;
+    for (var i = 0; i < deerList.length; i++) {
+      var d = deerList[i];
+      var a = d.ang + time * d.sp;
+      var x = Math.cos(a) * 1.06;
+      var z = Math.sin(a) * 0.82;
+      if ((z < 0) !== back) continue;
+      var hopY = Math.abs(Math.sin(time * 2.4 * d.hop + d.ph)) * 0.07;
+      var pr = project(x, -1.11 + hopY, z, { x: 0, y: 0, z: 0, p: 1 });
+      var hgt = 0.27 * K * pr.p * d.scale;
+      var wid = hgt * (150 / 170);
+      ctx.save();
+      ctx.globalAlpha = back ? 0.30 : 0.72;
+      ctx.drawImage(spr, pr.x - wid / 2, pr.y - hgt * 0.62, wid, hgt);
+      ctx.restore();
+    }
+  }
+
+  function drawGifts(back) {
+    for (var i = 0; i < giftList.length; i++) {
+      var g0 = giftList[i];
+      if ((g0.z < 0) !== back) continue;
+      var pr = project(g0.x, -1.06, g0.z, { x: 0, y: 0, z: 0, p: 1 });
+      var w = g0.w * K * pr.p;
+      var h = g0.h * K * pr.p;
+      var c1 = i % 2 ? PALETTE[1] : PALETTE[0];
+      var c2 = PALETTE[5];
+
+      ctx.save();
+      ctx.translate(pr.x, pr.y);
+      ctx.rotate(g0.rot);
+      ctx.globalAlpha = back ? 0.35 : 0.8;
+
+      ctx.fillStyle = 'rgba(' + c1[0] + ',' + c1[1] + ',' + c1[2] + ',0.9)';
+      ctx.fillRect(-w / 2, -h, w, h);
+
+      // 顶面（伪 3D）
+      ctx.beginPath();
+      ctx.moveTo(-w / 2, -h);
+      ctx.lineTo(-w / 2 + w * 0.16, -h - h * 0.26);
+      ctx.lineTo(w / 2 + w * 0.16, -h - h * 0.26);
+      ctx.lineTo(w / 2, -h);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fill();
+
+      // 丝带
+      ctx.fillStyle = 'rgba(' + c2[0] + ',' + c2[1] + ',' + c2[2] + ',0.55)';
+      ctx.fillRect(-w * 0.06, -h, w * 0.12, h);
+      ctx.fillRect(-w / 2, -h * 0.62, w, h * 0.1);
+
+      // 盒子高光
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(-w / 2, -h, w, h * 0.18);
+
+      ctx.restore();
+    }
+  }
+
+  function drawSceneBits(back) {
+    drawGifts(back);
+    drawDeer(back);
+  }
 
   /* =========================================================
      4. 树
@@ -522,6 +732,19 @@
     if (scene.mode === 'focus') scene.focusT = Math.min(1, scene.focusT + dt * 4.2);
     else scene.focusT = Math.max(0, scene.focusT - dt * 6.5);
 
+    // 主题：平滑过渡 + 自动轮换
+    if (theme.t < 1) {
+      theme.t = Math.min(1, theme.t + dt * 0.9);
+      if (theme.t - (theme.built || 0) > 0.08 || theme.t >= 1) {
+        theme.built = theme.t;
+        PALETTE = mixPalette(theme.from, theme.to, theme.t * theme.t * (3 - 2 * theme.t));
+        buildSprites();
+      }
+    } else {
+      theme.due -= dt;
+      if (theme.due <= 0) goTheme(theme.idx + 1);
+    }
+
     for (i = 0; i < particles.length; i++) {
       p = particles[i];
       var a = 1 - Math.exp(-dt * p.rate);
@@ -568,6 +791,8 @@
     }
     ctx.globalAlpha = 1;
 
+    drawSceneBits(true);
+
     // 照片：背面的先画（会被粒子辉光盖住），正面的画在粒子之后
     var photoBack = [], photoFront = [];
     if (photos.length) {
@@ -608,6 +833,8 @@
     for (var rf = 0; rf < photoFront.length; rf++) {
       drawPhoto(photoFront[rf].ph, photoFront[rf].d, photoFront[rf].w);
     }
+
+    drawSceneBits(false);
 
     drawStar();
 
@@ -801,6 +1028,7 @@
 
   cv.addEventListener('dblclick', function () {
     scene.zoom = 1; scene.pitch = -0.06;
+    goTheme(theme.idx + 1);
   });
 
   window.addEventListener('resize', resize);
@@ -1223,6 +1451,10 @@
      ========================================================= */
   resize();
   buildTree();
+  buildSprites();
+  buildDeer();
+  buildGifts();
+  buildDeerSprites();
   loadPhotos();
   initDebug();
 
@@ -1236,7 +1468,7 @@
   })();
   lastT = performance.now();
 
-  window.XMAS = { setMode: setMode, scene: scene, photos: photos, gesture: gesture, readHand: readHand };
+  window.XMAS = { setMode: setMode, scene: scene, photos: photos, gesture: gesture, readHand: readHand, theme: theme, goTheme: goTheme };
 
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) lastT = performance.now();
@@ -1249,6 +1481,13 @@
 </script>
 </body>
 </html>
+
+
+
+
+
+
+
 
 
 
