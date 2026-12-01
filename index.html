@@ -503,18 +503,7 @@
   function buildOrnaments() {
     ornaments = [];
     var TAU = 6.2832;
-    for (var i = 0; i < 26; i++) {
-      var t = 0.04 + Math.pow(Math.random(), 0.9) * 0.88;
-      var ang = Math.random() * TAU;
-      var rr = 0.86 * Math.pow(1 - t, 0.92) * 0.94;
-      ornaments.push({
-        type: 'ball',
-        x: Math.cos(ang) * rr, y: -1.1 + 2.2 * t, z: Math.sin(ang) * rr,
-        s: rand(0.030, 0.052),
-        hue: i % 3
-      });
-    }
-    for (var k = 0; k < 9; k++) {
+    for (var k = 0; k < 13; k++) {
       var t2 = 0.18 + Math.random() * 0.66;
       var a2 = Math.random() * TAU;
       var r2 = 0.86 * Math.pow(1 - t2, 0.92) * 0.96;
@@ -662,36 +651,30 @@
      4.4 烟花
      ========================================================= */
   var sparks = [];
+  var flashes = [];
   var fwTimer = 2.2;
 
   function launchFirework() {
     var x = W * (0.16 + Math.random() * 0.68);
     var y = H * (0.15 + Math.random() * 0.20);
     var base = PALETTE[Math.floor(Math.random() * PALETTE.length)];
-    var n = 46 + Math.floor(Math.random() * 18);
-    var speed = Math.min(W, H) * rand(0.16, 0.26);
+    var n = 74 + Math.floor(Math.random() * 30);
+    var speed = Math.min(W, H) * rand(0.30, 0.44);
     for (var i = 0; i < n; i++) {
       var a = (i / n) * 6.2832 + rand(-0.12, 0.12);
-      var sp = speed * rand(0.42, 1.15);
+      var sp = speed * rand(0.45, 1.12);
       sparks.push({
         x: x + rand(-2, 2), y: y + rand(-2, 2), px: x, py: y,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
-        life: rand(0.7, 1.5) * (0.7 + sp / speed * 0.5),
-        max: 1.5,
-        c: Math.random() < 0.32 ? PALETTE[5] : base,
-        r: rand(1.1, 2.3)
+        life: rand(1.0, 1.8) * (0.7 + sp / speed * 0.5),
+        max: 1.8,
+        c: Math.random() < 0.34 ? PALETTE[5] : base,
+        r: rand(1.8, 3.4)
       });
     }
     // 中心闪光
-    for (var k = 0; k < 5; k++) {
-      sparks.push({
-        x: x, y: y, px: x, py: y,
-        vx: rand(-20, 20), vy: rand(-20, 20),
-        life: 0.22, max: 0.22,
-        c: [255, 250, 235], r: rand(3, 5)
-      });
-    }
+    flashes.push({ x: x, y: y, life: 0.30, max: 0.30 });
   }
 
   function updateFireworks(dt) {
@@ -699,6 +682,10 @@
     if (fwTimer <= 0) {
       fwTimer = rand(3.0, 5.4);
       launchFirework();
+    }
+    for (var f = flashes.length - 1; f >= 0; f--) {
+      flashes[f].life -= dt;
+      if (flashes[f].life <= 0) flashes.splice(f, 1);
     }
     for (var i = sparks.length - 1; i >= 0; i--) {
       var s = sparks[i];
@@ -715,18 +702,46 @@
   }
 
   function drawFireworks() {
-    if (!sparks.length) return;
+    if (!sparks.length && !flashes.length) return;
     ctx.globalCompositeOperation = 'lighter';
+
+    // 中心闪光
+    for (var f = 0; f < flashes.length; f++) {
+      var fl = flashes[f];
+      var fk = Math.max(0, fl.life / fl.max);
+      var rad = Math.min(W, H) * 0.10 * (1.2 - fk * 0.6);
+      var fg = ctx.createRadialGradient(fl.x, fl.y, 0, fl.x, fl.y, rad);
+      fg.addColorStop(0, 'rgba(255,252,236,' + (0.55 * fk) + ')');
+      fg.addColorStop(0.4, 'rgba(255,226,170,' + (0.20 * fk) + ')');
+      fg.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(fl.x, fl.y, rad, 0, 6.2832);
+      ctx.fill();
+    }
+
     ctx.lineCap = 'round';
     for (var i = 0; i < sparks.length; i++) {
       var s = sparks[i];
       var k = Math.max(0, s.life / s.max);
-      ctx.strokeStyle = 'rgba(' + s.c[0] + ',' + s.c[1] + ',' + s.c[2] + ',' + (k * 0.95) + ')';
-      ctx.lineWidth = s.r * (0.4 + k * 0.9);
+      if (k <= 0) continue;
+      var col = s.c[0] + ',' + s.c[1] + ',' + s.c[2];
+
+      // 短拖尾（约 3 帧的距离）
+      var tx = s.x - s.vx * 0.030;
+      var ty = s.y - s.vy * 0.030;
       ctx.beginPath();
-      ctx.moveTo(s.px, s.py);
+      ctx.moveTo(tx, ty);
       ctx.lineTo(s.x, s.y);
+      ctx.strokeStyle = 'rgba(' + col + ',' + (k * 0.55) + ')';
+      ctx.lineWidth = s.r * 0.9;
       ctx.stroke();
+
+      // 头部的亮点
+      ctx.fillStyle = 'rgba(' + col + ',' + (k * 0.95) + ')';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r * (0.35 + k * 0.55), 0, 6.2832);
+      ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
   }
