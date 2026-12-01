@@ -652,48 +652,68 @@
      ========================================================= */
   var sparks = [];
   var flashes = [];
-  var fwTimer = 2.2;
+  var fwTimer = 1.2;
 
-  function launchFirework() {
-    var x = W * (0.16 + Math.random() * 0.68);
-    var y = H * (0.15 + Math.random() * 0.20);
+  function spawnBurst(cx, cy) {
     var base = PALETTE[Math.floor(Math.random() * PALETTE.length)];
-    var n = 74 + Math.floor(Math.random() * 30);
-    var speed = Math.min(W, H) * rand(0.30, 0.44);
+    var n = 58 + Math.floor(Math.random() * 26);
+    var speed = Math.min(W, H) * rand(0.36, 0.52);
+
     for (var i = 0; i < n; i++) {
-      var a = (i / n) * 6.2832 + rand(-0.12, 0.12);
-      var sp = speed * rand(0.45, 1.12);
+      var willow = Math.random() < 0.36;
+      var a = (i / n) * 6.2832 + rand(-0.22, 0.22);
+      var sp = speed * (willow ? rand(0.28, 0.55) : rand(0.55, 1.10));
+
       sparks.push({
-        x: x + rand(-2, 2), y: y + rand(-2, 2), px: x, py: y,
+        x: cx, y: cy, px: cx, py: cy,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp,
-        life: rand(1.0, 1.8) * (0.7 + sp / speed * 0.5),
-        max: 1.8,
+        g: willow ? 170 : 120,
+        drag: willow ? 0.86 : 0.58,
+        trail: willow ? 0.26 : 0.05,
+        life: willow ? rand(2.2, 3.0) : rand(1.0, 1.7),
+        max: willow ? 3.0 : 1.7,
         c: Math.random() < 0.34 ? PALETTE[5] : base,
-        r: rand(1.8, 3.4)
+        r: willow ? rand(1.5, 2.5) : rand(1.6, 3.0)
       });
     }
-    // 中心闪光
-    flashes.push({ x: x, y: y, life: 0.30, max: 0.30 });
+
+    flashes.push({ x: cx, y: cy, life: 0.30, max: 0.30 });
+    while (sparks.length > 460) sparks.shift();
+  }
+
+  function launchFirework() {
+    var cx = W * (0.20 + Math.random() * 0.60);
+    var cy = H * (0.20 + Math.random() * 0.15);
+    var count = 2 + Math.floor(Math.random() * 2);   // 2~3 发一簇
+    for (var i = 0; i < count; i++) {
+      var ox = (i - (count - 1) / 2) * W * rand(0.07, 0.13);
+      var oy = rand(-0.05, 0.05) * H;
+      (function (x, y, delay) {
+        setTimeout(function () { spawnBurst(x, y); }, delay);
+      })(cx + ox, cy + oy, i * 90);
+    }
   }
 
   function updateFireworks(dt) {
     fwTimer -= dt;
     if (fwTimer <= 0) {
-      fwTimer = rand(3.0, 5.4);
+      fwTimer = rand(1.1, 2.0);
       launchFirework();
     }
+
     for (var f = flashes.length - 1; f >= 0; f--) {
       flashes[f].life -= dt;
       if (flashes[f].life <= 0) flashes.splice(f, 1);
     }
+
     for (var i = sparks.length - 1; i >= 0; i--) {
       var s = sparks[i];
       s.px = s.x;
       s.py = s.y;
-      s.vy += 110 * dt;
-      s.vx *= Math.pow(0.42, dt);
-      s.vy *= Math.pow(0.62, dt);
+      s.vy += s.g * dt;
+      s.vx *= Math.pow(s.drag, dt);
+      s.vy *= Math.pow(s.drag, dt);
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.life -= dt;
@@ -705,14 +725,13 @@
     if (!sparks.length && !flashes.length) return;
     ctx.globalCompositeOperation = 'lighter';
 
-    // 中心闪光
     for (var f = 0; f < flashes.length; f++) {
       var fl = flashes[f];
       var fk = Math.max(0, fl.life / fl.max);
-      var rad = Math.min(W, H) * 0.10 * (1.2 - fk * 0.6);
+      var rad = Math.min(W, H) * 0.11 * (1.2 - fk * 0.6);
       var fg = ctx.createRadialGradient(fl.x, fl.y, 0, fl.x, fl.y, rad);
-      fg.addColorStop(0, 'rgba(255,252,236,' + (0.55 * fk) + ')');
-      fg.addColorStop(0.4, 'rgba(255,226,170,' + (0.20 * fk) + ')');
+      fg.addColorStop(0, 'rgba(255,252,236,' + (0.5 * fk) + ')');
+      fg.addColorStop(0.4, 'rgba(255,226,170,' + (0.18 * fk) + ')');
       fg.addColorStop(1, 'rgba(255,200,120,0)');
       ctx.fillStyle = fg;
       ctx.beginPath();
@@ -727,17 +746,16 @@
       if (k <= 0) continue;
       var col = s.c[0] + ',' + s.c[1] + ',' + s.c[2];
 
-      // 短拖尾（约 3 帧的距离）
-      var tx = s.x - s.vx * 0.030;
-      var ty = s.y - s.vy * 0.030;
+      var tx = s.x - s.vx * s.trail;
+      var ty = s.y - s.vy * s.trail;
+
       ctx.beginPath();
       ctx.moveTo(tx, ty);
       ctx.lineTo(s.x, s.y);
-      ctx.strokeStyle = 'rgba(' + col + ',' + (k * 0.55) + ')';
-      ctx.lineWidth = s.r * 0.9;
+      ctx.strokeStyle = 'rgba(' + col + ',' + (k * 0.45) + ')';
+      ctx.lineWidth = s.r * 0.8;
       ctx.stroke();
 
-      // 头部的亮点
       ctx.fillStyle = 'rgba(' + col + ',' + (k * 0.95) + ')';
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r * (0.35 + k * 0.55), 0, 6.2832);
@@ -1686,6 +1704,8 @@
 </script>
 </body>
 </html>
+
+
 
 
 
