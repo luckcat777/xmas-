@@ -303,78 +303,93 @@
   var deerList = [];
   var giftList = [];
 
+  function shade(rgb, f, a) {
+    var r = Math.min(255, Math.round(rgb[0] * f));
+    var g = Math.min(255, Math.round(rgb[1] * f));
+    var b = Math.min(255, Math.round(rgb[2] * f));
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + (a === undefined ? 1 : a) + ')';
+  }
+
+  function poly(g, pts, fill) {
+    g.beginPath();
+    g.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
+    g.closePath();
+    g.fillStyle = fill;
+    g.fill();
+  }
+
   function makeDeerSprite(rgb, dim) {
-    var W = 150, H = 170;
+    var W = 170, H = 190;
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var g = c.getContext('2d');
-    g.translate(W / 2, H * 0.62);
+    g.translate(W / 2 - 6, H * 0.66);
 
-    var stroke = 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + (dim ? 0.5 : 0.95) + ')';
-    g.strokeStyle = stroke;
-    g.fillStyle = stroke;
+    var a = dim ? 0.55 : 1;
+
+    // 远处两条腿（暗）
+    poly(g, [[6, 10], [14, 10], [16, 52], [9, 52]], shade(rgb, 0.42, a));
+    poly(g, [[-24, 10], [-16, 10], [-13, 52], [-20, 52]], shade(rgb, 0.45, a));
+
+    // 鹿角（后侧）
+    g.strokeStyle = shade(rgb, 0.62, a);
+    g.lineWidth = 2.4;
     g.lineCap = 'round';
-    g.lineJoin = 'round';
-    g.shadowColor = 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',0.8)';
-    g.shadowBlur = 14;
-
-    // 身体
-    g.beginPath();
-    g.ellipse(0, 0, 30, 14, -0.06, 0, 6.2832);
-    g.fill();
-
-    // 腿
-    g.lineWidth = 4.5;
-    var legs = [[-20, 8, -24, 44], [-8, 10, -6, 46], [12, 10, 16, 45], [22, 8, 28, 43]];
-    for (var i = 0; i < legs.length; i++) {
-      g.beginPath();
-      g.moveTo(legs[i][0], legs[i][1]);
-      g.lineTo(legs[i][2], legs[i][3]);
-      g.stroke();
-    }
-
-    // 脖子
-    g.lineWidth = 9;
-    g.beginPath();
-    g.moveTo(20, -4);
-    g.quadraticCurveTo(30, -24, 38, -34);
-    g.stroke();
-
-    // 头
-    g.save();
-    g.translate(44, -40);
-    g.rotate(0.35);
-    g.beginPath();
-    g.ellipse(0, 0, 12, 7.5, 0, 0, 6.2832);
-    g.fill();
-    g.restore();
-
-    // 耳朵
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(46, -46);
-    g.lineTo(52, -56);
-    g.stroke();
-
-    // 鹿角
-    g.lineWidth = 2.6;
-    var a = [[42, -46, 34, -62], [34, -62, 28, -70], [34, -62, 40, -72],
-             [42, -46, 46, -64], [46, -64, 40, -74], [46, -64, 54, -70]];
-    for (var k = 0; k < a.length; k++) {
-      g.beginPath();
-      g.moveTo(a[k][0], a[k][1]);
-      g.lineTo(a[k][2], a[k][3]);
-      g.stroke();
+    var ant = [[28, -44, 18, -62], [18, -62, 11, -70], [18, -62, 24, -74],
+               [26, -44, 34, -64], [34, -64, 28, -76], [34, -64, 42, -72]];
+    for (var i = 0; i < ant.length; i++) {
+      g.beginPath(); g.moveTo(ant[i][0], ant[i][1]); g.lineTo(ant[i][2], ant[i][3]); g.stroke();
     }
 
     // 尾巴
-    g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(-28, -6);
-    g.lineTo(-36, -14);
-    g.stroke();
+    poly(g, [[-30, -4], [-42, -12], [-33, 4]], shade(rgb, 0.7, a));
 
-    return c;
+    // 身体（两块面）
+    poly(g, [[-30, 4], [-26, -10], [-8, -16], [12, -14], [26, -4], [22, 10], [-2, 16], [-26, 12]], shade(rgb, 0.86, a));
+    poly(g, [[-26, 12], [-2, 16], [22, 10], [18, 17], [-20, 20]], shade(rgb, 0.6, a));
+
+    // 近处两条腿
+    poly(g, [[16, 8], [24, 8], [26, 52], [18, 52]], shade(rgb, 0.78, a));
+    poly(g, [[-14, 10], [-6, 10], [-4, 52], [-12, 52]], shade(rgb, 0.72, a));
+
+    // 脖子 + 头
+    poly(g, [[14, -10], [26, -16], [36, -38], [26, -42]], shade(rgb, 0.98, a));
+    poly(g, [[26, -42], [36, -54], [50, -50], [52, -40], [36, -34]], shade(rgb, 1.0, a));
+    poly(g, [[46, -46], [58, -42], [52, -34], [42, -38]], shade(rgb, 1.08, a));
+
+    // 耳朵
+    poly(g, [[30, -50], [22, -64], [36, -56]], shade(rgb, 0.8, a));
+
+    // 前侧鹿角（亮）
+    g.strokeStyle = shade(rgb, 1.05, a);
+    g.lineWidth = 2.6;
+    var ant2 = [[30, -46, 34, -66], [34, -66, 30, -78], [34, -66, 41, -76]];
+    for (var k = 0; k < ant2.length; k++) {
+      g.beginPath(); g.moveTo(ant2[k][0], ant2[k][1]); g.lineTo(ant2[k][2], ant2[k][3]); g.stroke();
+    }
+
+    // 眼睛
+    g.fillStyle = shade(rgb, 0.25, a);
+    g.beginPath(); g.arc(44, -45, 2.2, 0, 6.2832); g.fill();
+
+    // 柔光
+    var halo = document.createElement('canvas');
+    halo.width = W; halo.height = H;
+    var hg = halo.getContext('2d');
+    hg.drawImage(c, 0, 0);
+    hg.globalCompositeOperation = 'source-in';
+    hg.filter = 'blur(7px)';
+    hg.drawImage(c, 0, 0);
+
+    var out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    var og = out.getContext('2d');
+    og.globalAlpha = 0.5;
+    og.drawImage(halo, 0, 0);
+    og.globalAlpha = 1;
+    og.drawImage(c, 0, 0);
+    return out;
   }
 
   function buildDeerSprites() {
@@ -402,12 +417,12 @@
     var n = 6;
     for (var i = 0; i < n; i++) {
       var a = (i / n) * 6.2832 + 0.4;
-      var r = rand(0.94, 1.14);
+      var r = rand(0.80, 0.94);
       giftList.push({
         x: Math.cos(a) * r,
         z: Math.sin(a) * r,
-        w: rand(0.075, 0.125),
-        h: rand(0.07, 0.115),
+        w: rand(0.065, 0.105),
+        h: rand(0.06, 0.10),
         rot: rand(-0.12, 0.12),
         tilt: rand(-0.05, 0.05)
       });
@@ -438,38 +453,42 @@
     for (var i = 0; i < giftList.length; i++) {
       var g0 = giftList[i];
       if ((g0.z < 0) !== back) continue;
-      var pr = project(g0.x, -1.06, g0.z, { x: 0, y: 0, z: 0, p: 1 });
+      var pr = project(g0.x, -1.03, g0.z, { x: 0, y: 0, z: 0, p: 1 });
       var w = g0.w * K * pr.p;
       var h = g0.h * K * pr.p;
+      var d = w * 0.22, dy = h * 0.100;
       var c1 = i % 2 ? PALETTE[1] : PALETTE[0];
       var c2 = PALETTE[5];
 
       ctx.save();
       ctx.translate(pr.x, pr.y);
       ctx.rotate(g0.rot);
-      ctx.globalAlpha = back ? 0.35 : 0.8;
+      ctx.globalAlpha = back ? 0.4 : 0.9;
 
-      ctx.fillStyle = 'rgba(' + c1[0] + ',' + c1[1] + ',' + c1[2] + ',0.9)';
-      ctx.fillRect(-w / 2, -h, w, h);
+      // 顶面
+      poly(ctx, [[-w / 2, -h], [w / 2, -h], [w / 2 + d, -h - dy], [-w / 2 + d, -h - dy]], shade(c1, 1.35));
 
-      // 顶面（伪 3D）
+      // 右侧面
+      poly(ctx, [[w / 2, -h], [w / 2, 0], [w / 2 + d, -dy], [w / 2 + d, -h - dy]], shade(c1, 0.55));
+
+      // 正面
+      poly(ctx, [[-w / 2, -h], [w / 2, -h], [w / 2, 0], [-w / 2, 0]], shade(c1, 0.92));
+
+      // 丝带：正面竖带 + 顶面
+      ctx.fillStyle = shade(c2, 1, 0.72);
+      ctx.fillRect(-w * 0.07, -h, w * 0.14, h);
+      poly(ctx, [[-w * 0.07, -h], [w * 0.07, -h], [w * 0.07 + d, -h - dy], [-w * 0.07 + d, -h - dy]], shade(c2, 1, 0.72));
+
+      // 蝴蝶结
+      var bw = w * 0.30, bh = h * 0.34;
+      var bx = d * 0.5, by = -h - dy;
+      ctx.fillStyle = shade(c2, 1.05, 0.85);
+      poly(ctx, [[bx, by], [bx - bw, by - bh], [bx - bw * 0.35, by - bh * 0.2]], shade(c2, 1.05, 0.85));
+      poly(ctx, [[bx, by], [bx + bw, by - bh], [bx + bw * 0.35, by - bh * 0.2]], shade(c2, 0.95, 0.85));
       ctx.beginPath();
-      ctx.moveTo(-w / 2, -h);
-      ctx.lineTo(-w / 2 + w * 0.16, -h - h * 0.26);
-      ctx.lineTo(w / 2 + w * 0.16, -h - h * 0.26);
-      ctx.lineTo(w / 2, -h);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.arc(bx, by - bh * 0.12, w * 0.045, 0, 6.2832);
+      ctx.fillStyle = shade(c2, 1.1, 0.95);
       ctx.fill();
-
-      // 丝带
-      ctx.fillStyle = 'rgba(' + c2[0] + ',' + c2[1] + ',' + c2[2] + ',0.55)';
-      ctx.fillRect(-w * 0.06, -h, w * 0.12, h);
-      ctx.fillRect(-w / 2, -h * 0.62, w, h * 0.1);
-
-      // 盒子高光
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.fillRect(-w / 2, -h, w, h * 0.18);
 
       ctx.restore();
     }
@@ -1481,6 +1500,7 @@
 </script>
 </body>
 </html>
+
 
 
 
