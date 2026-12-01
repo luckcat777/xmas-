@@ -294,6 +294,7 @@
     theme.t = 0;
     theme.due = 14;
     buildDeerSprites();
+    launchFirework();
   }
 
   /* =========================================================
@@ -658,6 +659,79 @@
   }
 
   /* =========================================================
+     4.4 烟花
+     ========================================================= */
+  var sparks = [];
+  var fwTimer = 2.2;
+
+  function launchFirework() {
+    var x = W * (0.16 + Math.random() * 0.68);
+    var y = H * (0.15 + Math.random() * 0.20);
+    var base = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+    var n = 46 + Math.floor(Math.random() * 18);
+    var speed = Math.min(W, H) * rand(0.16, 0.26);
+    for (var i = 0; i < n; i++) {
+      var a = (i / n) * 6.2832 + rand(-0.12, 0.12);
+      var sp = speed * rand(0.42, 1.15);
+      sparks.push({
+        x: x + rand(-2, 2), y: y + rand(-2, 2), px: x, py: y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: rand(0.7, 1.5) * (0.7 + sp / speed * 0.5),
+        max: 1.5,
+        c: Math.random() < 0.32 ? PALETTE[5] : base,
+        r: rand(1.1, 2.3)
+      });
+    }
+    // 中心闪光
+    for (var k = 0; k < 5; k++) {
+      sparks.push({
+        x: x, y: y, px: x, py: y,
+        vx: rand(-20, 20), vy: rand(-20, 20),
+        life: 0.22, max: 0.22,
+        c: [255, 250, 235], r: rand(3, 5)
+      });
+    }
+  }
+
+  function updateFireworks(dt) {
+    fwTimer -= dt;
+    if (fwTimer <= 0) {
+      fwTimer = rand(3.0, 5.4);
+      launchFirework();
+    }
+    for (var i = sparks.length - 1; i >= 0; i--) {
+      var s = sparks[i];
+      s.px = s.x;
+      s.py = s.y;
+      s.vy += 110 * dt;
+      s.vx *= Math.pow(0.42, dt);
+      s.vy *= Math.pow(0.62, dt);
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt;
+      if (s.life <= 0) sparks.splice(i, 1);
+    }
+  }
+
+  function drawFireworks() {
+    if (!sparks.length) return;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    for (var i = 0; i < sparks.length; i++) {
+      var s = sparks[i];
+      var k = Math.max(0, s.life / s.max);
+      ctx.strokeStyle = 'rgba(' + s.c[0] + ',' + s.c[1] + ',' + s.c[2] + ',' + (k * 0.95) + ')';
+      ctx.lineWidth = s.r * (0.4 + k * 0.9);
+      ctx.beginPath();
+      ctx.moveTo(s.px, s.py);
+      ctx.lineTo(s.x, s.y);
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /* =========================================================
      4.5 照片云
      ========================================================= */
   var photos = [];
@@ -871,6 +945,8 @@
       q.cz += (q.tz - q.cz) * b;
     }
 
+    updateFireworks(dt);
+
     for (i = 0; i < snow.length; i++) {
       var s = snow[i];
       s.y += s.vy * dt;
@@ -949,6 +1025,7 @@
     drawSceneBits(false);
 
     drawStar();
+    drawFireworks();
 
     for (var m = 0; m < snow.length; m++) {
       var sf = snow[m];
@@ -1581,7 +1658,7 @@
   })();
   lastT = performance.now();
 
-  window.XMAS = { setMode: setMode, scene: scene, photos: photos, gesture: gesture, readHand: readHand, theme: theme, goTheme: goTheme };
+  window.XMAS = { setMode: setMode, scene: scene, photos: photos, gesture: gesture, readHand: readHand, theme: theme, goTheme: goTheme, firework: launchFirework };
 
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) lastT = performance.now();
@@ -1594,6 +1671,7 @@
 </script>
 </body>
 </html>
+
 
 
 
