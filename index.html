@@ -494,6 +494,97 @@
     }
   }
 
+  /* =========================================================
+     4.4 彩球 / 蜡烛
+     ========================================================= */
+  var ornaments = [];
+
+  function buildOrnaments() {
+    ornaments = [];
+    var TAU = 6.2832;
+    for (var i = 0; i < 26; i++) {
+      var t = 0.04 + Math.pow(Math.random(), 0.9) * 0.88;
+      var ang = Math.random() * TAU;
+      var rr = 0.86 * Math.pow(1 - t, 0.92) * 0.94;
+      ornaments.push({
+        type: 'ball',
+        x: Math.cos(ang) * rr, y: -1.1 + 2.2 * t, z: Math.sin(ang) * rr,
+        s: rand(0.030, 0.052),
+        hue: i % 3
+      });
+    }
+    for (var k = 0; k < 9; k++) {
+      var t2 = 0.18 + Math.random() * 0.66;
+      var a2 = Math.random() * TAU;
+      var r2 = 0.86 * Math.pow(1 - t2, 0.92) * 0.96;
+      ornaments.push({
+        type: 'candle',
+        x: Math.cos(a2) * r2, y: -1.1 + 2.2 * t2, z: Math.sin(a2) * r2,
+        s: rand(0.020, 0.032),
+        ph: Math.random() * 6.28
+      });
+    }
+  }
+
+  function drawBauble(x, y, r, o) {
+    var c = o.hue === 0 ? PALETTE[4] : (o.hue === 1 ? PALETTE[2] : PALETTE[5]);
+    var g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.08, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.30, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.95)');
+    g.addColorStop(1, 'rgba(' + Math.round(c[0] * 0.30) + ',' + Math.round(c[1] * 0.30) + ',' + Math.round(c[2] * 0.30) + ',1)');
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 6.2832);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(x - r * 0.33, y - r * 0.35, r * 0.16, 0, 6.2832);
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255,220,160,0.45)';
+    ctx.lineWidth = Math.max(1, r * 0.07);
+    ctx.beginPath();
+    ctx.arc(x, y - r * 1.18, r * 0.17, 0, 6.2832);
+    ctx.stroke();
+  }
+
+  function drawCandle(x, y, r, o) {
+    var h = r * 2.8;
+    ctx.fillStyle = 'rgba(255,246,228,0.92)';
+    ctx.fillRect(x - r * 0.36, y - h, r * 0.72, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillRect(x - r * 0.36, y - h, r * 0.22, h);
+
+    var fl = 0.7 + 0.3 * Math.sin(time * 6 + o.ph);
+    var fy = y - h - r * 0.75;
+    var g = ctx.createRadialGradient(x, fy, 0, x, fy, r * 1.9);
+    g.addColorStop(0, 'rgba(255,240,190,' + (0.95 * fl) + ')');
+    g.addColorStop(0.38, 'rgba(255,180,80,' + (0.45 * fl) + ')');
+    g.addColorStop(1, 'rgba(255,150,60,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, fy, r * 1.9, 0, 6.2832);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255,255,238,' + (0.95 * fl) + ')';
+    ctx.beginPath();
+    ctx.ellipse(x, fy, r * 0.22, r * 0.55, 0, 0, 6.2832);
+    ctx.fill();
+  }
+
+  function drawOrnaments(back) {
+    for (var i = 0; i < ornaments.length; i++) {
+      var o = ornaments[i];
+      var pr = project(o.x, o.y, o.z, { x: 0, y: 0, z: 0, p: 1 });
+      if ((pr.z < 0) !== back) continue;
+      var px = o.s * K * pr.p;
+      if (px < 1.2) continue;
+      if (o.type === 'ball') drawBauble(pr.x, pr.y, px, o);
+      else drawCandle(pr.x, pr.y, px, o);
+    }
+  }
+
   function drawSceneBits(back) {
     drawGifts(back);
     drawDeer(back);
@@ -811,6 +902,7 @@
     ctx.globalAlpha = 1;
 
     drawSceneBits(true);
+    drawOrnaments(true);
 
     // 照片：背面的先画（会被粒子辉光盖住），正面的画在粒子之后
     var photoBack = [], photoFront = [];
@@ -853,6 +945,7 @@
       drawPhoto(photoFront[rf].ph, photoFront[rf].d, photoFront[rf].w);
     }
 
+    drawOrnaments(false);
     drawSceneBits(false);
 
     drawStar();
@@ -1473,6 +1566,7 @@
   buildSprites();
   buildDeer();
   buildGifts();
+  buildOrnaments();
   buildDeerSprites();
   loadPhotos();
   initDebug();
@@ -1500,6 +1594,7 @@
 </script>
 </body>
 </html>
+
 
 
 
